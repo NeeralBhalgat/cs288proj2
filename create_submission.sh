@@ -65,21 +65,20 @@ touch "$TEMP_DIR/part3/__init__.py"
 if [[ -d "part4" ]]; then
     echo "  - Adding part4/ (Training & QA)..."
     mkdir -p "$TEMP_DIR/part4"
+    [[ -f "part4/train_baseline.py" ]] && cp part4/train_baseline.py "$TEMP_DIR/part4/"
     [[ -f "part4/datasets.py" ]] && cp part4/datasets.py "$TEMP_DIR/part4/"
     [[ -f "part4/sampling.py" ]] && cp part4/sampling.py "$TEMP_DIR/part4/"
     [[ -f "part4/prompting.py" ]] && cp part4/prompting.py "$TEMP_DIR/part4/"
     [[ -f "part4/qa_model.py" ]] && cp part4/qa_model.py "$TEMP_DIR/part4/"
     [[ -f "part4/trainer.py" ]] && cp part4/trainer.py "$TEMP_DIR/part4/"
     touch "$TEMP_DIR/part4/__init__.py"
-    
-    # Part 4 prediction outputs (required for grading)
-    if [[ -d "part4/outputs" ]]; then
-        echo "  - Adding part4/outputs/ (prediction files)..."
-        mkdir -p "$TEMP_DIR/part4/outputs"
-        [[ -f "part4/outputs/finetuned_predictions.json" ]] && cp part4/outputs/finetuned_predictions.json "$TEMP_DIR/part4/outputs/"
-        [[ -f "part4/outputs/prompting_predictions.json" ]] && cp part4/outputs/prompting_predictions.json "$TEMP_DIR/part4/outputs/"
+    mkdir -p "$TEMP_DIR/part4/outputs"
+    if [[ -f "part4/outputs/finetuned_predictions.json" ]] && [[ -f "part4/outputs/prompting_predictions.json" ]]; then
+        echo "  - Adding part4/outputs/ (deliverables)..."
+        cp part4/outputs/finetuned_predictions.json "$TEMP_DIR/part4/outputs/"
+        cp part4/outputs/prompting_predictions.json "$TEMP_DIR/part4/outputs/"
     else
-        echo -e "${YELLOW}  Warning: part4/outputs/ not found. Run train_baseline.py first to generate predictions.${NC}"
+        echo -e "${YELLOW}  Warning: Part 4 deliverables missing. Run: python part4/train_baseline.py --quick${NC}"
     fi
 fi
 

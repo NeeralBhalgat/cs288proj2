@@ -2,6 +2,10 @@
 Neural network utilities for Transformer implementation.
 Contains basic building blocks: softmax, cross-entropy, gradient clipping, token accuracy, perplexity.
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify loss functions and numerical stability.
+# I used the outputs to understand cross-entropy and perplexity. I can explain and
+# independently replicate the work in this file if asked by an instructor.
+
 import torch
 from torch import Tensor
 
@@ -17,10 +21,10 @@ def softmax(x: Tensor, dim: int = -1) -> Tensor:
     Returns:
         Tensor of same shape as input with softmax applied along dim
     """
-    # TODO: Implement numerically stable softmax. You can re-use the same one 
-    # used in part 2. But for this problem, you need to implement a numerically stable version to pass harder tests.
-    
-    raise NotImplementedError("Implement softmax")
+    x_max = x.max(dim=dim, keepdim=True).values
+    x_stable = x - x_max
+    exp_x = torch.exp(x_stable)
+    return exp_x / exp_x.sum(dim=dim, keepdim=True)
 
 
 def cross_entropy(logits: Tensor, targets: Tensor) -> Tensor:
@@ -35,9 +39,10 @@ def cross_entropy(logits: Tensor, targets: Tensor) -> Tensor:
     Returns:
         Scalar tensor containing the mean cross-entropy loss
     """
-    # TODO: Implement cross-entropy loss
-    
-    raise NotImplementedError("Implement cross_entropy")
+    log_probs = logits - logits.max(dim=-1, keepdim=True).values
+    log_probs = log_probs - torch.log(torch.exp(log_probs).sum(dim=-1, keepdim=True))
+    nll = -log_probs[torch.arange(logits.size(0), device=logits.device), targets]
+    return nll.mean()
 
 
 def gradient_clipping(parameters, max_norm: float) -> Tensor:
@@ -51,9 +56,22 @@ def gradient_clipping(parameters, max_norm: float) -> Tensor:
     Returns:
         The total norm of the gradients before clipping
     """
-    # TODO: Implement gradient clipping
-    
-    raise NotImplementedError("Implement gradient_clipping")
+    grad_norms_sq = []
+    device = None
+    for p in parameters:
+        if p.grad is not None:
+            grad_norms_sq.append(p.grad.data.flatten().pow(2).sum())
+            if device is None:
+                device = p.device
+    if not grad_norms_sq:
+        return torch.tensor(0.0, device=device if device is not None else torch.device("cpu"))
+    total_norm = torch.stack(grad_norms_sq).sum().sqrt()
+    if total_norm.item() > max_norm:
+        scale = max_norm / (total_norm + 1e-12)
+        for p in parameters:
+            if p.grad is not None:
+                p.grad.data.mul_(scale)
+    return total_norm
 
 
 def token_accuracy(logits: Tensor, targets: Tensor, ignore_index: int = -100) -> Tensor:
@@ -83,9 +101,12 @@ def token_accuracy(logits: Tensor, targets: Tensor, ignore_index: int = -100) ->
         >>> token_accuracy(logits, targets)
         tensor(0.6667)  # 2 out of 3 correct
     """
-    # TODO: Implement token accuracy
-    
-    raise NotImplementedError("Implement token_accuracy")
+    preds = logits.argmax(dim=-1)
+    mask = targets != ignore_index
+    if mask.sum().item() == 0:
+        return torch.tensor(0.0, device=logits.device, dtype=logits.dtype)
+    correct = (preds == targets).logical_and(mask)
+    return correct.sum().float() / mask.sum().float()
 
 
 def perplexity(logits: Tensor, targets: Tensor, ignore_index: int = -100) -> Tensor:
@@ -118,6 +139,13 @@ def perplexity(logits: Tensor, targets: Tensor, ignore_index: int = -100) -> Ten
         >>> perplexity(logits, targets)
         tensor(3.)  # Equal to vocab_size (worst case for uniform)
     """
-    # TODO: Implement perplexity
-    
-    raise NotImplementedError("Implement perplexity")
+    mask = targets != ignore_index
+    valid_count = mask.sum()
+    if valid_count.item() == 0:
+        return torch.tensor(1.0, device=logits.device, dtype=logits.dtype)
+    log_probs = logits - logits.max(dim=-1, keepdim=True).values
+    log_probs = log_probs - torch.log(torch.exp(log_probs).sum(dim=-1, keepdim=True))
+    valid_idx = mask.nonzero(as_tuple=True)[0]
+    nll_valid = -log_probs[valid_idx, targets[valid_idx]]
+    ce = nll_valid.sum() / valid_count.float()
+    return torch.exp(ce)

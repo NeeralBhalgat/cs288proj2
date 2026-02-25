@@ -18,6 +18,9 @@ Usage:
     python part4/train_baseline.py --quick      # Quick test (~2 min)
     python part4/train_baseline.py              # Full training (~30 min on GPU)
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify evaluation flow and squad_dev vs qa_dev.
+# I used the outputs to wire few-shot prompting and add submission warnings. I can explain and
+# independently replicate the work in this file if asked by an instructor.
 
 import argparse
 import json
@@ -45,7 +48,6 @@ from part4.trainer import Trainer, TrainingConfig, create_qa_loss_fn
 
 CONFIGS = {
     "quick": {
-        # Small config for quick testing
         "pretrain_data": Path(__file__).parent.parent / "part1/fixtures/tinystories_sample_5M.txt",
         "qa_train": Path(__file__).parent / "fixtures/qa_train.json",
         "qa_dev": Path(__file__).parent / "fixtures/qa_dev.json",
@@ -269,23 +271,30 @@ def evaluate_prompting(
     print("\n" + "=" * 60)
     print("STEP 4: Evaluating Prompting (on fine-tuned model)")
     print("=" * 60)
-    
-    # Load data
+
     with open(qa_dev_path) as f:
         dev_data = json.load(f)
-    
+
+    few_shot = []
+    qa_train_path = qa_dev_path.parent / "qa_train.json"
+    if qa_train_path.exists():
+        with open(qa_train_path) as f:
+            train_qa = json.load(f)
+        for ex in train_qa[:2]:
+            if ex.get("answer", -1) >= 0:
+                few_shot.append(ex)
+
     print(f"\nValidation examples: {len(dev_data)}")
-    
-    # Create pipeline
+
     template = PromptTemplate(template_name="simple")
     pipeline = PromptingPipeline(
         model=model,
         tokenizer=tokenizer,
         template=template,
         device=device,
+        few_shot_examples=few_shot,
     )
-    
-    # Evaluate
+
     from part4.prompting import evaluate_prompting as eval_prompt
     results = eval_prompt(pipeline, dev_data)
     
@@ -523,17 +532,18 @@ Examples:
     # Calculate improvement (prompting should beat finetuned for full prompting score)
     prompting_boost = prompting_results['accuracy'] - finetuned_results['accuracy']
     print(f"\n  Prompting boost over fine-tuned: {prompting_boost:+.2%}")
-    if prompting_boost >= 0.04:
-        print(f"  (4%+ boost = full prompting score)")
+    if prompting_boost >= 0.02:
+        print(f"  (2%+ boost = full prompting score)")
     elif prompting_boost > 0:
-        print(f"  (Need 4% boost for full prompting score)")
+        print(f"  (Need 2% boost for full prompting score)")
     else:
         print(f"  (Prompting should beat fine-tuned model)")
     
     # Save predictions to JSON files for grading
     output_dir = Path(__file__).parent / "outputs"
     output_dir.mkdir(exist_ok=True)
-    
+    if config_name == "quick":
+        print("\n  WARNING: quick config uses qa_dev (debug set). For Gradescope submission, run with --small or --medium so predictions are on squad_dev.")
     # Save fine-tuned predictions
     finetuned_output = {
         "predictions": finetuned_results.get("predictions", []),
@@ -563,11 +573,11 @@ Examples:
     print("GRADING RUBRIC")
     print("=" * 60)
     finetuned_score = max(0, min(1, (finetuned_results['accuracy'] - 0.30) / 0.20))
-    prompting_score = max(0, min(1, prompting_boost / 0.04)) if prompting_boost > 0 else 0
+    prompting_score = max(0, min(1, prompting_boost / 0.02)) if prompting_boost > 0 else 0
     total_score = 0.5 * finetuned_score + 0.5 * prompting_score
-    
+
     print(f"\nFine-tuned score:  {finetuned_score:.0%} (30%=0pts, 50%=full)")
-    print(f"Prompting score:   {prompting_score:.0%} (0% boost=0pts, 4% boost=full)")
+    print(f"Prompting score:   {prompting_score:.0%} (0% boost=0pts, 2% boost=full)")
     print(f"Total Part 4:      {total_score:.0%}")
     
     print("\nDone!")

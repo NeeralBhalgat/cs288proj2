@@ -9,17 +9,18 @@ Datasets:
 Usage:
     python part4/setup_datasets.py
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify sys.path and import resolution.
+# I used the outputs to fix HuggingFace datasets import. I can explain and independently
+# replicate the work in this file if asked by an instructor.
 
 import json
 import os
 import sys
 from pathlib import Path
 
-# Remove current directory from path to avoid importing local datasets.py
-# instead of the HuggingFace datasets library
-_this_dir = str(Path(__file__).parent)
-if _this_dir in sys.path:
-    sys.path.remove(_this_dir)
+# Remove script directory from path so "import datasets" gets HuggingFace, not part4/datasets.py
+_script_dir = Path(__file__).resolve().parent
+sys.path = [p for p in sys.path if Path(p).resolve() != _script_dir]
 
 # Try to import datasets, install if needed
 try:

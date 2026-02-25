@@ -4,6 +4,9 @@ BPE (Byte Pair Encoding) training implementation.
 This module implements the BPE algorithm for learning a tokenizer vocabulary
 from a text corpus, compatible with GPT-2 style tokenization.
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify BPE algorithm details and APIs.
+# I used the outputs to understand merge order and debug errors. I can explain and
+# independently replicate the work in this file if asked by an instructor.
 
 from __future__ import annotations
 
@@ -181,18 +184,56 @@ def train_bpe(
         that contained the merged pair.
     """
     special_tokens = special_tokens or []
-    
-    # Read the corpus
+
     with open(input_path, encoding="utf-8") as f:
         text = f.read()
-    
-    # Build set of "forbidden" substrings from special tokens
+
     forbidden_substrings = set()
-    for special in special_tokens:
-        special_bytes = special.encode("utf-8")
-        for i in range(2, len(special_bytes) + 1):
-            forbidden_substrings.add(special_bytes[:i])
-    
-    # TODO: Implement BPE training
-    
-    raise NotImplementedError("Implement train_bpe")
+    for st in special_tokens:
+        st_bytes = st.encode("utf-8")
+        for k in range(2, len(st_bytes) + 1):
+            forbidden_substrings.add(st_bytes[:k])
+
+    id_to_token: dict[int, bytes] = {}
+    token_id = 0
+    for st in special_tokens:
+        id_to_token[token_id] = st.encode("utf-8")
+        token_id += 1
+    for byte_val in range(256):
+        id_to_token[token_id] = bytes([byte_val])
+        token_id += 1
+
+    freq_by_word: Counter[tuple[bytes, ...]] = Counter()
+    for seg in pre_tokenize(text, special_tokens):
+        raw_bytes = seg.encode("utf-8")
+        if any(fb in raw_bytes for fb in forbidden_substrings):
+            continue
+        chunk_tuple = tuple(bytes([x]) for x in raw_bytes)
+        freq_by_word[chunk_tuple] += 1
+
+    merge_list: list[tuple[bytes, bytes]] = []
+    freq_by_pair: Counter[tuple[bytes, bytes]] = Counter()
+    for w, freq in freq_by_word.items():
+        for p in get_pairs(w):
+            freq_by_pair[p] += freq
+
+    while len(id_to_token) < vocab_size and freq_by_pair:
+        top_count = max(freq_by_pair.values())
+        chosen_pair = max(
+            p for p in freq_by_pair if freq_by_pair[p] == top_count
+        )
+        left, right = chosen_pair
+        merged = left + right
+        id_to_token[token_id] = merged
+        token_id += 1
+        merge_list.append(chosen_pair)
+        updated_freqs: Counter[tuple[bytes, ...]] = Counter()
+        for w, freq in freq_by_word.items():
+            updated_freqs[merge_word(w, chosen_pair)] += freq
+        freq_by_word = updated_freqs
+        freq_by_pair = Counter()
+        for w, freq in freq_by_word.items():
+            for p in get_pairs(w):
+                freq_by_pair[p] += freq
+
+    return id_to_token, merge_list

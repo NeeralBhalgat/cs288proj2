@@ -2,6 +2,8 @@
 Common utilities for the tokenizer.
 """
 
+from __future__ import annotations
+
 from pathlib import Path
 
 # Path to test fixtures

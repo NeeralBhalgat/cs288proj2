@@ -2,6 +2,10 @@
 Transformer model implementation from scratch.
 Implements all components needed for a decoder-only transformer language model.
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify transformer components and PyTorch APIs.
+# I used the outputs to understand RoPE, attention, and module structure. I can explain and
+# independently replicate the work in this file if asked by an instructor.
+
 import math
 from typing import Optional
 
@@ -50,9 +54,7 @@ class Linear(nn.Module):
         Returns:
             Output tensor of shape (..., d_out)
         """
-        # TODO: Implement linear transformation
-        
-        raise NotImplementedError("Implement Linear.forward")
+        return x @ self.weight.T
 
 
 # =============================================================================
@@ -75,8 +77,7 @@ class Embedding(nn.Module):
         super().__init__()
         self.vocab_size = vocab_size
         self.d_model = d_model
-        # Embedding weight matrix of shape (vocab_size, d_model)
-        # TODO: Implement embedding
+        self.weight = nn.Parameter(torch.empty(vocab_size, d_model))
         self._init_weights()
     
     def _init_weights(self):
@@ -93,9 +94,7 @@ class Embedding(nn.Module):
         Returns:
             Tensor of embeddings of shape (batch, seq_len, d_model)
         """
-        # TODO: Implement embedding lookup
-        
-        raise NotImplementedError("Implement Embedding.forward")
+        return self.weight[token_ids]
 
 
 # =============================================================================
@@ -140,9 +139,8 @@ class RMSNorm(nn.Module):
         Returns:
             Normalized tensor of same shape
         """
-        # TODO: Implement RMS normalization
-        
-        raise NotImplementedError("Implement RMSNorm.forward")
+        rms = torch.sqrt(torch.mean(x * x, dim=-1, keepdim=True) + self.eps)
+        return x / rms * self.weight
 
 
 # =============================================================================
@@ -160,9 +158,9 @@ def softmax(x: Tensor, dim: int = -1) -> Tensor:
     Returns:
         Tensor of same shape as input with softmax applied along dim
     """
-    # TODO: Implement numerically stable softmax
-    
-    raise NotImplementedError("Implement softmax")
+    x_shifted = x - x.max(dim=dim, keepdim=True).values
+    exp_x = torch.exp(x_shifted)
+    return exp_x / exp_x.sum(dim=dim, keepdim=True)
 
 # =============================================================================
 # SiLU activation (helper for SwiGLU)
@@ -179,9 +177,7 @@ def silu(x: Tensor) -> Tensor:
     Returns:
         Tensor with SiLU applied element-wise
     """
-    # TODO: Implement SiLU activation
-    
-    raise NotImplementedError("Implement silu")
+    return x * torch.sigmoid(x)
 
 
 # =============================================================================
@@ -225,9 +221,9 @@ class SwiGLU(nn.Module):
         Returns:
             Output tensor of shape (..., d_model)
         """
-        # TODO: Implement SwiGLU
-        
-        raise NotImplementedError("Implement SwiGLU.forward")
+        gate = silu(self.w1(x))
+        up = self.w3(x)
+        return self.w2(gate * up)
 
 
 # =============================================================================
@@ -302,9 +298,7 @@ class RotaryPositionEmbedding(nn.Module):
         self.max_seq_len = max_seq_len
         self.theta = theta
         
-        # Precompute frequencies
-        # inv_freq shape: (d_model // 2,)
-        # TODO: Implement inv_freq
+        inv_freq = 1.0 / (theta ** (torch.arange(0, d_model, 2, dtype=torch.float32) / d_model))
         self.register_buffer("inv_freq", inv_freq)
         
         # Precompute cos and sin for all positions
@@ -350,9 +344,9 @@ class RotaryPositionEmbedding(nn.Module):
             x1, x2 = x[..., :x.shape[-1]//2], x[..., x.shape[-1]//2:]
             return torch.cat([-x2, x1], dim=-1)
         """
-        # TODO: Implement rotate_half
-        
-        raise NotImplementedError("Implement _rotate_half")
+        d = x.shape[-1]
+        x1, x2 = x[..., : d // 2], x[..., d // 2 :]
+        return torch.cat((-x2, x1), dim=-1)
     
     def forward(self, x: Tensor, token_positions: Tensor) -> Tensor:
         """
@@ -390,9 +384,12 @@ class RotaryPositionEmbedding(nn.Module):
             
             x_rotated = x * cos + rotate_half(x) * sin  # (2, 8, 10, 64)
         """
-        # TODO: Implement RoPE forward pass
-        
-        raise NotImplementedError("Implement RotaryPositionEmbedding.forward")
+        cos = self.cos_cached[token_positions].to(x.dtype)
+        sin = self.sin_cached[token_positions].to(x.dtype)
+        if x.dim() == 4:
+            cos = cos.unsqueeze(1)
+            sin = sin.unsqueeze(1)
+        return x * cos + self._rotate_half(x) * sin
 
 
 def apply_rope(x: Tensor, d_model: int, theta: float, max_seq_len: int, token_positions: Tensor) -> Tensor:
@@ -440,10 +437,16 @@ def scaled_dot_product_attention(
         Attention output of shape (..., seq_len_q, d_v)
     """
     d_k = Q.shape[-1]
-    
-    # TODO: Implement scaled dot-product attention
-    
-    raise NotImplementedError("Implement scaled_dot_product_attention")
+    scale = math.sqrt(d_k)
+    scores = (Q @ K.transpose(-2, -1)) / scale
+    if mask is not None:
+        scores = scores.masked_fill(~mask, float("-inf"))
+        all_masked = mask.logical_not().all(dim=-1, keepdim=True)
+        scores = scores.masked_fill(all_masked, 0.0)
+    attn_weights = softmax(scores, dim=-1)
+    if mask is not None:
+        attn_weights = attn_weights.masked_fill(all_masked, 0.0)
+    return attn_weights @ V
 
 
 # =============================================================================
@@ -497,10 +500,13 @@ class MultiHeadSelfAttention(nn.Module):
             Output tensor of shape (batch, seq_len, d_model)
         """
         batch_size, seq_len, _ = x.shape
-        
-        # TODO: Implement multi-head self-attention
-        
-        raise NotImplementedError("Implement MultiHeadSelfAttention.forward")
+        q = self.q_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        k = self.k_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        v = self.v_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        causal_mask = self._create_causal_mask(seq_len, x.device).unsqueeze(0).unsqueeze(0)
+        out = scaled_dot_product_attention(q, k, v, mask=causal_mask)
+        out = out.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
+        return self.output_proj(out)
 
 
 class MultiHeadSelfAttentionWithRoPE(nn.Module):
@@ -558,13 +564,17 @@ class MultiHeadSelfAttentionWithRoPE(nn.Module):
         """
         batch_size, seq_len, _ = x.shape
         
-        # Default to sequential positions
         if token_positions is None:
             token_positions = torch.arange(seq_len, device=x.device).unsqueeze(0).expand(batch_size, -1)
-        
-        # TODO: Implement multi-head self-attention with RoPE
-        
-        raise NotImplementedError("Implement MultiHeadSelfAttentionWithRoPE.forward")
+        q = self.q_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        k = self.k_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        v = self.v_proj(x).view(batch_size, seq_len, self.num_heads, self.d_k).transpose(1, 2)
+        q = self.rope(q, token_positions)
+        k = self.rope(k, token_positions)
+        causal_mask = self._create_causal_mask(seq_len, x.device).unsqueeze(0).unsqueeze(0)
+        out = scaled_dot_product_attention(q, k, v, mask=causal_mask)
+        out = out.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
+        return self.output_proj(out)
 
 
 # =============================================================================
@@ -623,9 +633,8 @@ class TransformerBlock(nn.Module):
         Returns:
             Output tensor of shape (batch, seq_len, d_model)
         """
-        # TODO: Implement Transformer block forward pass
-        
-        raise NotImplementedError("Implement TransformerBlock.forward")
+        h = x + self.attn(self.ln1(x), token_positions)
+        return h + self.ffn(self.ln2(h))
 
 
 # =============================================================================
@@ -703,13 +712,13 @@ class TransformerLM(nn.Module):
         """
         batch_size, seq_len = token_ids.shape
         
-        # Default to sequential positions
         if token_positions is None:
             token_positions = torch.arange(seq_len, device=token_ids.device).unsqueeze(0).expand(batch_size, -1)
-        
-        # TODO: Implement TransformerLM forward pass
-        
-        raise NotImplementedError("Implement TransformerLM.forward")
+        h = self.token_embeddings(token_ids)
+        for layer in self.layers:
+            h = layer(h, token_positions)
+        h = self.final_ln(h)
+        return self.output(h)
     
     def load_weights(self, state_dict: dict):
         """
@@ -801,9 +810,14 @@ def count_flops_per_token(
     Returns:
         Approximate FLOPs per token
     """
-    # TODO: Implement FLOPs counting
-    
-    raise NotImplementedError("Implement count_flops_per_token")
+    d_k = d_model // num_heads
+    attn_proj_flops = 4 * 2 * d_model * d_model
+    qk_flops = 2 * context_length * d_model
+    av_flops = 2 * context_length * d_model
+    ffn_flops = 2 * d_model * d_ff + 2 * d_ff * d_model + 2 * d_model * d_ff
+    per_layer = attn_proj_flops + qk_flops + av_flops + ffn_flops
+    output_flops = 2 * d_model * vocab_size
+    return num_layers * per_layer + output_flops
 
 
 def estimate_memory_bytes(
@@ -826,6 +840,12 @@ def estimate_memory_bytes(
     Returns:
         Approximate memory in bytes
     """
-    # TODO: Implement memory estimation
-    
-    raise NotImplementedError("Implement estimate_memory_bytes")
+    emb_params = vocab_size * d_model
+    output_params = d_model * vocab_size
+    final_ln_params = d_model
+    attn_params = 4 * d_model * d_model
+    ffn_params = 3 * d_model * d_ff
+    layer_norm_params = 2 * d_model
+    per_layer_params = attn_params + ffn_params + layer_norm_params
+    total_params = emb_params + output_params + final_ln_params + num_layers * per_layer_params
+    return total_params * dtype_bytes

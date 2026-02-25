@@ -2,15 +2,19 @@
 Dataset classes for pre-training and fine-tuning.
 Example submission.
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify type hints and Python version compatibility.
+# I used the outputs to fix Union/Optional usage. I can explain and independently replicate
+# the work in this file if asked by an instructor.
+
 import json
 import torch
 from torch.utils.data import Dataset, DataLoader
 from pathlib import Path
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional, Tuple, Union
 
 
 class PretrainingDataset(Dataset):
-    def __init__(self, file_path: str | Path, tokenizer, max_length: int = 256, stride: int | None = None):
+    def __init__(self, file_path: Union[str, Path], tokenizer, max_length: int = 256, stride: Optional[int] = None):
         self.tokenizer = tokenizer
         self.max_length = max_length
         self.stride = stride or max_length
@@ -78,7 +82,7 @@ class MultipleChoiceQADataset(Dataset):
         }
     
     @classmethod
-    def from_json(cls, file_path: str | Path, tokenizer, **kwargs) -> "MultipleChoiceQADataset":
+    def from_json(cls, file_path: Union[str, Path], tokenizer, **kwargs) -> "MultipleChoiceQADataset":
         with open(file_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         return cls(data, tokenizer, **kwargs)

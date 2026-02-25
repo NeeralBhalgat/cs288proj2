@@ -1,6 +1,9 @@
 """
 BPE Tokenizer implementation compatible with GPT-2 / tiktoken.
 """
+# I acknowledge the use of GenAI (e.g. Cursor) to clarify APIs and implementation structure.
+# I used the outputs to understand tokenizer behavior and debug errors. I can explain and
+# independently replicate the work in this file if asked by an instructor.
 
 from __future__ import annotations
 
@@ -75,16 +78,37 @@ class Tokenizer:
                b. Merge all occurrences of that pair
             3. Return final token list
         """
-        # Start with individual bytes
         tokens = [bytes([b]) for b in token_bytes]
-        
+
         if len(tokens) <= 1:
             return tokens
-        
-        # TODO: Implement BPE algorithm
-        # Return tokens
-        
-        raise NotImplementedError("Implement _bpe")
+
+        mergeable_pairs = True
+        while mergeable_pairs:
+            mergeable_pairs = False
+            pairs = self._get_pairs(tokens)
+            token_a, token_b = None, None
+            lowest_token_id = float("inf")
+            for left, right in pairs:
+                combined = left + right
+                if combined in self.inverse_vocab:
+                    r = self.inverse_vocab[combined]
+                    if r < lowest_token_id:
+                        lowest_token_id = r
+                        token_a, token_b = left, right
+                        mergeable_pairs = True
+            if mergeable_pairs:
+                new_tokens = []
+                i = 0
+                while i < len(tokens):
+                    if i + 1 < len(tokens) and tokens[i] == token_a and tokens[i + 1] == token_b:
+                        new_tokens.append(token_a + token_b)
+                        i += 2
+                    else:
+                        new_tokens.append(tokens[i])
+                        i += 1
+                tokens = new_tokens
+        return tokens
 
     def _split_with_special_tokens(self, text: str) -> list[tuple[str, bool]]:
         """
@@ -137,11 +161,18 @@ class Tokenizer:
         """
         if not text:
             return []
-        
+
         ids = []
-        # TODO: Implement encoding
-        
-        raise NotImplementedError("Implement _encode_chunk")
+        pre_tokens = [m.group(0) for m in self.pat.finditer(text)]
+        for pre_token in pre_tokens:
+            pre_token_bytes = pre_token.encode("utf-8")
+            for byte_seq in self._bpe(pre_token_bytes):
+                if byte_seq in self.inverse_vocab:
+                    ids.append(self.inverse_vocab[byte_seq])
+                else:
+                    for b in byte_seq:
+                        ids.append(self.inverse_vocab[bytes([b])])
+        return ids
 
     def encode(self, text: str) -> list[int]:
         """
@@ -188,10 +219,12 @@ class Tokenizer:
         """
         if not ids:
             return ""
-        
-        # TODO: Implement decoding
-        
-        raise NotImplementedError("Implement decode")
+
+        bytes_string = b""
+        for token_id in ids:
+            bytes_string += self.vocab[token_id]
+        decoded_string = bytes_string.decode("utf-8", errors="replace")
+        return decoded_string
 
     def encode_iterable(self, iterable: Iterator[str]) -> Iterator[int]:
         """
